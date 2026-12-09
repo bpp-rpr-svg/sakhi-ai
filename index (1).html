@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>सखी AI</title>
+<style>
+:root{--bg:#f1fbfa;--fg:#10353a;--c:#ffffff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0d2326;--fg:#e8f6f5;--c:#173539;color-scheme:dark}}
+body{margin:0 auto;max-width:420px;padding:20px;text-align:center;font-family:sans-serif;background:var(--bg);color:var(--fg)}
+button{font:inherit;border:0;border-radius:14px;padding:14px 22px;background:var(--c);color:var(--fg);cursor:pointer}
+button[aria-pressed=true]{background:#00747a;color:#fff}
+#mic{width:170px;height:170px;border-radius:50%;font-size:70px;margin-top:20px;background:#00747a;color:#fff}
+#mic.on{background:#b3261e}
+#out{font-size:1.3rem;line-height:1.6}
+</style>
+</head>
+<body>
+<h1>🌸 सखी AI</h1>
+<button data-l="hi" aria-pressed="true">हिंदी</button>
+<button data-l="cg" aria-pressed="false">छत्तीसगढ़ी</button>
+<button data-l="en" aria-pressed="false">English</button><br>
+<button id="mic" aria-label="बोलें">🎤</button>
+<p>🎤 दबाएँ, बोलें, फिर दोबारा दबाएँ<br><small>आपकी आवाज़ AI सेवा को भेजी जाती है। अपना नाम न बताएँ।</small></p>
+<p id="out" aria-live="polite"></p>
+<button id="again">🔊 फिर सुनें</button>
+<script>
+const $=id=>document.getElementById(id);
+let lang="hi", rec, last="";
+document.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{
+  lang=b.dataset.l;
+  document.querySelectorAll("[data-l]").forEach(x=>x.setAttribute("aria-pressed",x===b));
+});
+function speak(){
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(last);
+  u.lang=lang==="en"?"en-IN":"hi-IN"; u.rate=0.85;
+  speechSynthesis.speak(u);
+}
+$("again").onclick=speak;
+$("mic").onclick=async()=>{
+  if(rec?.state==="recording") return rec.stop();
+  speechSynthesis.cancel();
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const parts=[];
+    rec=new MediaRecorder(stream);
+    rec.ondataavailable=e=>parts.push(e.data);
+    rec.onstop=()=>{
+      clearTimeout(rec.timer);
+      stream.getTracks().forEach(t=>t.stop());
+      $("mic").classList.remove("on");
+      send(new Blob(parts,{type:rec.mimeType}));
+    };
+    rec.start();
+    rec.timer=setTimeout(()=>rec.state==="recording"&&rec.stop(),20000);
+    $("mic").classList.add("on");
+    $("out").textContent="सुन रही हूँ…";
+  }catch{ $("out").textContent="माइक की अनुमति दें।"; }
+};
+function send(blob){
+  $("out").textContent="सोच रही हूँ…";
+  $("mic").disabled=true;
+  const f=new FileReader();
+  f.onload=async()=>{
+    try{
+      const r=await fetch("/ask",{method:"POST",body:JSON.stringify({audio:f.result.split(",")[1],type:blob.type.split(";")[0],lang})});
+      if(!r.ok) throw 0;
+      last=(await r.json()).answer;
+    }catch{ last="अभी जवाब नहीं मिल पाया। मितानिन दीदी या स्वास्थ्य केंद्र में पूछें।"; }
+    $("out").textContent=last;
+    $("mic").disabled=false;
+    speak();
+  };
+  f.readAsDataURL(blob);
+}
+</script>
+</body>
+</html>
